@@ -28,6 +28,7 @@ When the App ID URI doesn't match the endpoint URL (local development, or before
 |---|---|
 | [servers/main.py](servers/main.py) | FastMCP server with `whoami`, notes, and preferences tools |
 | [infra/auth_init.py](infra/auth_init.py) | `azd` preprovision hook: creates/updates the Entra app registration, `mcp.access` scope, App ID URIs, and VS Code pre-authorization |
+| [infra/verify_domain.py](infra/verify_domain.py) | Admin script: adds the parent domain to the Entra tenant and verifies it, so it can be used in an `https://` App ID URI |
 | [infra/bind_custom_domain.sh](infra/bind_custom_domain.sh) | Binds the custom domain and a free managed certificate to the Container App |
 | [infra/add_cimd_clients.py](infra/add_cimd_clients.py) | Admin script: pre-approves CIMD clients and grants them `mcp.access` for all users |
 | [infra/main.bicep](infra/main.bicep) | Azure Container Apps, Basic container registry, and Log Analytics |
@@ -58,23 +59,36 @@ The user must sign in again to get a token with the new role. Notes and preferen
 * An Entra tenant where you're a **Global Administrator** (or Domain Name Administrator, Cloud Application Administrator, and Agent ID Administrator), and an Azure subscription in it
 * A domain you control, whose DNS you can edit
 
-### 1. Verify the parent domain in Entra
-
-In the [Entra admin center](https://entra.microsoft.com), go to **Entra ID > Domain names > Add custom domain**, enter the parent domain (for example `pamelafox.org`), add the `MS=...` TXT record it shows at your DNS provider, and select **Verify**.
-
-### 2. Deploy
+### 1. Sign in and create an environment
 
 ```shell
 azd auth login --tenant-id <tenant-id>
 az login --tenant <tenant-id>
 azd env new <env-name>
 azd env set AZURE_TENANT_ID <tenant-id>
+```
+
+### 2. Verify the parent domain in Entra
+
+Add the parent domain (for example `pamelafox.org`) to the tenant:
+
+```shell
+uv run python infra/verify_domain.py pamelafox.org
+```
+
+The script prints an `MS=...` TXT record. Create it at the root of the domain at your DNS provider, then run the same command again to verify the domain.
+
+You can also do this in the [Entra admin center](https://entra.microsoft.com) under **Entra ID > Domain names > Add custom domain**. If that button is unavailable, check that you're signed in to the portal with an account that has the Global Administrator or Domain Name Administrator role in this tenant.
+
+### 3. Deploy
+
+```shell
 azd up
 ```
 
 This creates the app registration (`ENTRA_CLIENT_ID`) and deploys the server on its default Container Apps hostname.
 
-### 3. Bind the custom domain
+### 4. Bind the custom domain
 
 Get the DNS values:
 
@@ -106,7 +120,7 @@ curl -i -X POST https://mcp.pamelafox.org/mcp
 
 The metadata should show the `oauth21/2026-08` authorization server, and the `401` should include `resource_metadata` and `scope`.
 
-### 4. Approve CIMD clients
+### 5. Approve CIMD clients
 
 Under Entra's default consent policy, users can't consent to custom scopes like `mcp.access` for CIMD clients. Pre-approve the clients as an admin:
 
@@ -117,7 +131,7 @@ uv run python infra/add_cimd_clients.py claude mcpjam   # or a subset
 
 To do it in the portal instead: **Entra ID > Agents > Agent identities > Add agent identity**, enter the CIMD URL, then grant admin consent for `mcp.access`.
 
-### 5. Connect a client
+### 6. Connect a client
 
 Add `https://mcp.pamelafox.org/mcp` as a remote MCP server in the client, then ask it to call `whoami`. Test with a non-admin user to see what regular users experience. The `client_app_id` in the response is the app ID that Entra derived from the client's CIMD URL.
 
