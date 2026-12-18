@@ -46,9 +46,10 @@ async def test_unauthenticated_challenge(monkeypatch):
     assert 'scope="https://mcp.example.com/mcp/mcp.access"' in challenge
 
 
-async def test_falls_back_to_v2_without_matching_app_id_uri(monkeypatch):
-    app = load_app(monkeypatch, "https://app.azurecontainerapps.io", None)
+async def test_local_dev_uses_api_identifier_uri(monkeypatch):
+    app = load_app(monkeypatch, "http://localhost:8000", None)
     async with app.router.lifespan_context(app), make_client(app) as client:
         metadata = (await client.get("/.well-known/oauth-protected-resource")).json()
-    assert metadata["authorization_servers"] == [f"https://login.microsoftonline.com/{TENANT_ID}/v2.0"]
+    assert metadata["resource"] == "http://localhost:8000/mcp"
+    assert metadata["authorization_servers"] == [f"https://login.microsoftonline.com/{TENANT_ID}/oauth21/2026-08"]
     assert metadata["scopes_supported"] == [f"api://{CLIENT_ID}/mcp.access"]
